@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Malla interactiva de correlatividades</title>
+<style>
+  :root{
+    --bg:#0d0a14;
+    --panel:#161322;
+    --grid:#221a33;
+    --lila:#b57edc;      /* lila */
+    --morado:#5e2b97;    /* morado */
+    --texto:#eae2ff;
+    --muted:#a999c3;
+    --ok:#79ffa8;
+    --edge:#8f70c7;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--texto);font-family:system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Arial, "Noto Sans", sans-serif}
+  header{
+    position:sticky; top:0; z-index:3;
+    display:flex; gap:1rem; align-items:center; padding:.75rem 1rem;
+    background:linear-gradient(180deg, rgba(23,17,36,.95), rgba(23,17,36,.75));
+    border-bottom:1px solid #2a2140;
+    backdrop-filter: blur(6px);
+  }
+  header .tag{font-size:.9rem; color:var(--muted)}
+  header .btn{
+    background:var(--panel); border:1px solid #2a2140; color:var(--texto);
+    padding:.45rem .7rem; border-radius:.6rem; cursor:pointer;
+  }
+  header .btn:active{transform:scale(.98)}
+  #wrap{display:grid; grid-template-columns: 280px 1fr; gap:.75rem; height:calc(100% - 58px);}
+  aside{
+    background:var(--panel); border-right:1px solid #2a2140; padding: .75rem; overflow:auto;
+  }
+  aside h2{font-size:1rem;margin:.25rem 0 .5rem 0}
+  .pill{display:inline-flex; gap:.4rem; align-items:center; padding:.25rem .5rem; font-size:.85rem; border:1px solid #2a2140; border-radius:999px; background:#140f20}
+  #legend{display:flex; flex-wrap:wrap; gap:.4rem}
+  .legend-box{width:12px;height:12px;border-radius:3px;display:inline-block;margin-right:.3rem;vertical-align:middle}
+  .box-ok{background:var(--ok)}
+  .box-av{background:var(--lila)}
+  .box-block{background:#3b3054}
+  #canvasWrap{position:relative; background:
+      linear-gradient(90deg, transparent 49px, var(--grid) 50px),
+      linear-gradient(transparent 49px, var(--grid) 50px),
+      linear-gradient(#140f20,#140f20);
+    background-size: 50px 50px, 50px 50px, auto;
+    overflow:auto;
+  }
+  svg{width:2000px;height:1400px; display:block;}
+  .node{
+    cursor:pointer;
+    transition:transform .15s ease, filter .2s ease, opacity .2s ease;
+  }
+  .node rect{
+    fill:#1c142b; stroke:var(--edge); stroke-width:1.2;
+    rx:10; ry:10;
+  }
+  .node text{font-size:12px; fill:#efe7ff}
+  .code{font-weight:700; fill:var(--lila)}
+  .edge{stroke:var(--edge); stroke-width:1.2; opacity:.6; marker-end:url(#arrow)}
+  .edge.active{stroke:var(--lila); opacity:1; stroke-width:2}
+  .node.available rect{stroke:var(--lila); filter: drop-shadow(0 0 4px rgba(181,126,220,.6))}
+  .node.completed rect{stroke:var(--ok); fill:#0f1f17}
+  .node.completed text{fill:#dfffea}
+  .node.dimmed{opacity:.25}
+  .hint{position:absolute; right:10px; bottom:10px; font-size:.9rem; color:var(--muted); background:#140f20aa; padding:.4rem .6rem; border:1px solid #2a2140; border-radius:.5rem}
+  .foot{font-size:.85rem; color:var(--muted); margin-top:.5rem}
+</style>
+</head>
+<body>
+<header>
+  <strong>📚 Malla interactiva</strong>
+  <span class="tag">Click en una materia para <em>marcar/desmarcar aprobada</em>. Las que se habilitan se despliegan en lila.</span>
+  <button id="reset" class="btn">Reiniciar</button>
+  <button id="fit" class="btn">Centrar vista</button>
+</header>
+
+<div id="wrap">
+  <aside>
+    <h2>Leyenda</h2>
+    <div id="legend">
+      <span class="pill"><span class="legend-box box-ok"></span>Aprobada</span>
+      <span class="pill"><span class="legend-box box-av"></span>Disponible (tiene correlativas cumplidas)</span>
+      <span class="pill"><span class="legend-box box-block"></span>Bloqueada</span>
+    </div>
+    <h2 style="margin-top:1rem">Seleccionada</h2>
+    <div id="info" class="foot">—</div>
+    <h2 style="margin-top:1rem">Tips</h2>
+    <div class="foot">Doble clic en un nodo: enfoca sus correlativas.  
+      Shift + rueda: zoom suave (si tu touchpad soporta).</div>
+  </aside>
+
+  <div id="canvasWrap">
+    <svg id="svg" viewBox="0 0 2000 1400" preserveAspectRatio="xMinYMin meet" tabindex="0" aria-label="Malla de correlatividades">
+      <defs>
+        <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6 z" fill="currentColor"></path>
+        </marker>
+      </defs>
+      <!-- edges go here -->
+      <g id="edges"></g>
+      <!-- nodes go here -->
+      <g id="nodes"></g>
+    </svg>
+    <div class="hint">Click = aprobar / deshacer · Doble click = enfocar correlativas</div>
+  </div>
+</div>
+
+<script>
+/* ====== Datos: códigos, nombres y correlativas para CURSAR ====== */
+const courses = [
+  {id:"1.01", name:"Bioética", req:[]},
+  {id:"1.02", name:"Tecnología de la Información (TIC)", req:[]},
+  {id:"1.03", name:"Matemática", req:[]},
+  {id:"1.04", name:"Anatomía", req:[]},
+  {id:"1.05", name:"Química General", req:[]},
+
+  {id:"1.06", name:"Química Inorgánica", req:["1.05"]},
+  {id:"1.07", name:"Práctica Profesional I", req:["1.02","1.03"]},
+
+  {id:"2.08", name:"Física", req:["1.02","1.03"]},
+  {id:"2.09", name:"Inglés Técnico", req:["1.04","1.05"]},
+  {id:"2.10", name:"Fisiología", req:["1.04"]},
+  {id:"2.11", name:"Microbiología General", req:["1.04"]},
+  {id:"2.12", name:"Parasitología", req:["1.04"]},
+  {id:"2.13", name:"Química Analítica", req:["1.06"]},
+  {id:"2.14", name:"Química Orgánica", req:["1.05"]},
+  {id:"2.15", name:"Práctica Profesional II", req:["1.06","1.07"]},
+
+  {id:"3.16", name:"Organización y Gestión de las Instituciones", req:["1.01"]},
+  {id:"3.17", name:"Metodología de la Investigación", req:["1.01","2.09","2.15"]},
+  {id:"3.18", name:"Bromatología", req:["2.13"]},
+  {id:"3.19", name:"Toxicología", req:["2.10","2.13"]},
+  {id:"3.20", name:"Bioquímica Clínica", req:["2.10","2.11","2.12"]},
+  {id:"3.21", name:"Química Biológica", req:["2.10","2.14"]},
+  {id:"3.22", name:"Genética", req:["2.10","2.14"]},
+  {id:"3.23", name:"Inmunología", req:["2.10","2.11"]},
+  {id:"3.24", name:"Práctica Profesional III", req:["1.04","2.15"]},
+];
+
+/* ====== Layout: capas por profundidad (longest-path) ====== */
+const byId = Object.fromEntries(courses.map(c=>[c.id,c]));
+function depth(id, memo=new Map()){
+  if(memo.has(id)) return memo.get(id);
+  const d = (byId[id].req.length ? Math.max(...byId[id].req.map(r=>depth(r,memo)))+1 : 0);
+  memo.set(id,d); return d;
+}
+const memo = new Map();
+courses.forEach(c=>c.layer = depth(c.id,memo));
+const layers = Array.from(new Set(courses.map(c=>c.layer))).sort((a,b)=>a-b);
+const colX = l => 160 + l*260;
+const rowY = (i,total) => 120 + i*110;
+
+/* ====== Render ====== */
+const svg = document.getElementById('svg');
+const gNodes = document.getElementById('nodes');
+const gEdges = document.getElementById('edges');
+
+const nodes = new Map();
+const edges = [];
+
+const columns = new Map();
+layers.forEach(l => columns.set(l, courses.filter(c=>c.layer===l)));
+
+columns.forEach((arr,layer)=>{
+  arr.forEach((c,idx)=>{
+    c.x = colX(layer); c.y = rowY(idx, arr.length);
+    const g = el("g",{class:"node", transform:`translate(${c.x},${c.y})`, tabindex:0, role:"button", "aria-label":`${c.id} ${c.name}`});
+    const rect = el("rect",{width:220, height:64, x:-110, y:-32});
+    const t1 = el("text",{class:"code", x:0, y:-8, "text-anchor":"middle"}, c.id);
+    const t2 = el("text",{x:0, y:12, "text-anchor":"middle"}, c.name);
+    const t3 = el("text",{x:0, y:28, "text-anchor":"middle", fill:"#c9b5ef", "font-size":"11"}, c.req.length?`Req: ${c.req.join(", ")}`:"Sin correlativas");
+    g.append(rect,t1,t2,t3);
+    g.addEventListener('click', ()=>toggleComplete(c.id));
+    g.addEventListener('dblclick', ()=>focusChain(c.id));
+    nodes.set(c.id,{c,g,rect});
+    gNodes.appendChild(g);
+  });
+});
+
+courses.forEach(c=>{
+  c.req.forEach(r=>{
+    const from = byId[r]; const to = c;
+    const path = connector(from,to);
+    const p = el("path",{d:path, class:"edge"});
+    gEdges.appendChild(p);
+    edges.push({from:r,to:c.id,el:p});
+  });
+});
+
+function connector(a,b){
+  const x1=a.x+110, y1=a.y; // right side
+  const x2=b.x-110, y2=b.y; // left side
+  const dx=(x2-x1)/2;
+  return `M ${x1} ${y1} C ${x1+dx} ${y1}, ${x2-dx} ${y2}, ${x2} ${y2}`;
+}
+function el(tag, attrs={}, text){
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for(const k in attrs){ e.setAttribute(k, attrs[k]); }
+  if(text!=null) e.appendChild(document.createTextNode(text));
+  return e;
+}
+
+/* ====== Estado + interacción ====== */
+const state = {
+  completed:new Set(), // ids aprobadas
+  focused:null
+};
+const info = document.getElementById('info');
+
+function recomputeAvailability(){
+  courses.forEach(c=>{
+    const ok = c.req.every(r=>state.completed.has(r));
+    const n = nodes.get(c.id).g;
+    n.classList.remove('available');
+    if(!state.completed.has(c.id) && ok) n.classList.add('available');
+  });
+  // activar aristas desde completadas
+  edges.forEach(e=>{
+    const active = state.completed.has(e.from);
+    e.el.classList.toggle('active', active);
+  });
+}
+
+function toggleComplete(id){
+  if(state.completed.has(id)) state.completed.delete(id);
+  else state.completed.add(id);
+  updateUI(id);
+}
+function focusChain(id){
+  state.focused = id;
+  const next = edges.filter(e=>e.from===id).map(e=>e.to);
+  // atenuar todo salvo nodo y sus siguientes
+  nodes.forEach(({g},nid)=>{
+    const keep = (nid===id) || next.includes(nid);
+    g.classList.toggle('dimmed', !keep);
+  });
+  edges.forEach(e=>{
+    const keep = (e.from===id);
+    e.el.classList.toggle('active', keep);
+    e.el.style.opacity = keep?1:.1;
+  });
+  const c = byId[id];
+  info.innerHTML = `<strong>${c.id} — ${c.name}</strong><br>
+  <span style="color:var(--muted)">Siguientes posibles:</span> ${next.length?next.join(", "):"—"}`;
+}
+function clearFocus(){
+  state.focused=null;
+  nodes.forEach(({g})=>g.classList.remove('dimmed'));
+  edges.forEach(e=>{ e.el.classList.remove('active'); e.el.style.opacity=.6; });
+}
+
+function updateUI(lastId){
+  clearFocus();
+  // marcar completadas
+  nodes.forEach(({g},nid)=>g.classList.toggle('completed', state.completed.has(nid)));
+  recomputeAvailability();
+  const last = byId[lastId];
+  info.textContent = (last ? `${last.id} — ${last.name}` : "—");
+}
+
+document.getElementById('reset').addEventListener('click', ()=>{
+  state.completed.clear();
+  updateUI();
+});
+document.getElementById('fit').addEventListener('click', ()=>{
+  // enfoca todo el diagrama (simplemente scroll al tope izquierdo)
+  document.getElementById('canvasWrap').scrollTo({left:0, top:0, behavior:"smooth"});
+});
+
+/* ====== Inicial ====== */
+updateUI();
+
+/* ====== Accesibilidad extra (teclado) ====== */
+gNodes.addEventListener('keydown', (e)=>{
+  const target = e.target.closest('.node'); if(!target) return;
+  const id = Array.from(nodes.values()).find(n=>n.g===target)?.c.id;
+  if(e.key==="Enter"||e.key===" "){ e.preventDefault(); toggleComplete(id); }
+  if(e.key==="f"){ e.preventDefault(); focusChain(id); }
+  if(e.key==="Escape"){ clearFocus(); }
+});
+</script>
+</body>
+</html>
